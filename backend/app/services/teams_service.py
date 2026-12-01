@@ -5,70 +5,69 @@ from app.config import settings
 from sqlalchemy.orm import Session
 from app.models import Team
 from app.models.team_competition_season import TeamCompetitionSeason
-from app.services.seasons_service import get_or_create_season
+from app.services.seasons_service import get_or_create_season, get_season_by_year
 
 logger = logging.getLogger(__name__)
 
 async def get_or_sync_teams(
         db: Session,
         competition_id: int,
-        season: int,
+        season_year: int,
 ):
-    season_obj = get_or_create_season(db, season)
 
     teams = get_teams_db(
-        db=db,
-        competition_id=competition_id,
-        season_id=season_obj.id,
+        db,
+        competition_id,
+        season_year,
     )
 
     if teams:
-        # logger.info("Returning teams from Local Database")
+        logger.info("Returning teams from Local Database")
         return teams
 
 
     teams = await fetch_teams_from_api(
-        competition_id=competition_id,
-        season=season,
+        competition_id,
+        season_year,
     )
 
     save_teams(
-        db=db,
-        data=teams,
-        competition_id=competition_id,
-        season_id=season_obj.id,
+        db,
+        teams,
+        competition_id,
+        season_year,
     )
 
     return get_teams_db(
-            db=db,
-            competition_id=competition_id,
-            season_id=season_obj.id
+            db,
+            competition_id,
+            season_year
         )
 
 
 async def sync_teams(
         db: Session,
         competition_id: int,
-        season: int,
+        season_year: int,
 ):
-    season_obj = get_or_create_season(db, season)
+    season_obj = get_or_create_season(db, season_year)
 
     teams = await fetch_teams_from_api(
         competition_id,
-        season,
+        season_year,
     )
 
     save_teams(
-        db=db,
-        data=teams,
-        competition_id=competition_id,
-        season_id=season_obj.id,
+        db,
+        teams,
+        competition_id,
+        season_obj.id,
     )
 
     return get_teams_db(
-        db=db,
-        competition_id=competition_id,
-        season_id=season_obj
+        db,
+        competition_id,
+        season_obj
     )
 
 
@@ -213,8 +212,13 @@ def get_team_by_id(
 def get_teams_db(
         db: Session,
         competition_id: int,
-        season_id: int,
+        season_year: int,
 ):
+    season_obj = get_season_by_year(db, season_year)
+
+    if season_obj is None:
+        return []
+
     return (db.query(Team)
             .join(
                 TeamCompetitionSeason,
@@ -222,7 +226,7 @@ def get_teams_db(
         )
         .filter(
             TeamCompetitionSeason.competition_id == competition_id,
-            TeamCompetitionSeason.season_id == season_id
+            TeamCompetitionSeason.season_id == season_year
         )
         .all()
     )
