@@ -3,8 +3,9 @@ import logging
 from fastapi import HTTPException
 from app.config import settings
 from sqlalchemy.orm import Session
-from app.models import Team, Season
+from app.models import Team
 from app.models.team_competition_season import TeamCompetitionSeason
+from app.services.seasons_service import get_or_create_season
 
 logger = logging.getLogger(__name__)
 
@@ -225,20 +226,3 @@ def get_teams_db(
         )
         .all()
     )
-
-def get_or_create_season(db: Session, year: int) -> Season:
-    season_obj = (
-        db.query(Season)
-        .filter(Season.year == year)
-        .first()
-    )
-
-    if season_obj is None:
-        season_obj = Season(
-            year=year,
-            label=str(year)
-        )
-        db.add(season_obj)
-        db.flush()
-
-    return season_obj

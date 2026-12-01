@@ -4,7 +4,8 @@ from sqlalchemy.orm import Session
 from fastapi import HTTPException
 from app.config import settings
 from app.models.standing import Standing
-from app.services.teams_service import get_or_create_season, get_teams_db, sync_teams
+from app.services.teams_service import get_teams_db, sync_teams
+from app.services.seasons_service import get_season_by_year, get_or_create_season
 
 logger = logging.getLogger(__name__)
 
@@ -110,23 +111,6 @@ async def check_teams_exist_for_competition(db, data, competition_id, season_yea
                 detail="Unable to synchronize teams."
             )
 
-    # for item in data:
-
-    #     existing_team_competition = teams_map.get(item["team"]["id"])
-
-    #     if existing_team_competition:
-    #         pass
-
-    #     else:
-    #         await sync_teams(competition_id, season_year)
-
-    #         teams = get_teams_db(db, competition_id, season_year)
-            
-    #         teams_map = {
-    #             team.id: team
-    #             for team in teams
-    #         }
-
 def upsert_standings(
     db: Session,
     data: list, 
@@ -189,7 +173,10 @@ def upsert_standings(
 
 def get_standings_db(db: Session, competition_id, season_year) -> list[Standing]:
 
-    season_obj = get_or_create_season(db, season_year)
+    season_obj = get_season_by_year(db, season_year)
+
+    if season_obj is None:
+        return []
 
     return db.query(Standing).filter(
         Standing.competition_id == competition_id,
