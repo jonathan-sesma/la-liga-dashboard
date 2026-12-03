@@ -25,13 +25,12 @@ async def get_or_sync_teams(
         logger.info("Returning teams from Local Database")
         return teams
 
-
     teams = await fetch_teams_from_api(
         competition_id,
         season_year,
     )
 
-    save_teams(
+    upsert_teams(
         db,
         teams,
         competition_id,
@@ -43,7 +42,6 @@ async def get_or_sync_teams(
             competition_id,
             season_year
         )
-
 
 async def sync_teams(
         db: Session,
@@ -57,7 +55,7 @@ async def sync_teams(
         season_year,
     )
 
-    save_teams(
+    upsert_teams(
         db,
         teams,
         competition_id,
@@ -107,7 +105,7 @@ async def fetch_teams_from_api(competition_id, season) -> list:
                 detail=f"Unexpected error: {str(exc)}"
             )
 
-def save_teams(
+def upsert_teams(
         db: Session,
         data: list,
         competition_id: int,
