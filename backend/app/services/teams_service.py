@@ -48,7 +48,6 @@ async def sync_teams(
         competition_id: int,
         season_year: int,
 ):
-    season_obj = get_or_create_season(db, season_year)
 
     teams = await fetch_teams_from_api(
         competition_id,
@@ -59,58 +58,65 @@ async def sync_teams(
         db,
         teams,
         competition_id,
-        season_obj.id,
+        season_year,
     )
 
     return get_teams_db(
         db,
         competition_id,
-        season_obj
+        season_year
     )
 
 
-async def fetch_teams_from_api(competition_id, season) -> list:
-
-    headers = {'x-apisports-key': settings.FOOTBALL_API_KEY}
-    url = f"{settings.FOOTBALL_API_URL}/teams?league={competition_id}&season={season}"
+async def fetch_teams_from_api(
+        competition_id: int, 
+        season_year: int,
+) -> list:
+    headers = {
+        'x-apisports-key': settings.FOOTBALL_API_KEY,
+    }
+    url = (
+        f"{settings.FOOTBALL_API_URL}/teams"
+        f"?league={competition_id}&season={season_year}"
+    )
 
     async with httpx.AsyncClient(timeout=10.0) as client:
         try:
             response = await client.get(url, headers=headers)
             response.raise_for_status()
             response_data = response.json()
-
-            if response_data.get("errors"):
-                logger.error(
-                    "API-Football error: %s",
-                    response_data["errors"]
-                )
-
-                raise HTTPException(
-                    status_code=403,
-                    detail=response_data["errors"]
-                )
-
-            return response_data["response"]
         
         except httpx.HTTPStatusError as exc:
-            logger.exception("API-Football returned an error")
+            logger.exception("API-Football returned an HTTP error")
             raise HTTPException(
-                status_code=exc.response.status_code,
-                detail="Error fetching teams fron API-Football"
-            )
-        except Exception as exc:
+                status_code=502,
+                detail="Error fetching teams from API-Football",
+            ) from exc
+        
+        except (httpx.RequestError, ValueError) as exc:
+            logger.exception("Failed to connect or parse teams")
             raise HTTPException(
-                status_code=500,
-                detail=f"Unexpected error: {str(exc)}"
-            )
+                status_code=502,
+                detail="Unable to retrieve teams from API-Football",
+            ) from exc
+
+    if response_data.get("errors"):
+        logger.error("API-Football error: %s", response_data["errors"])
+        raise HTTPException(
+            status_code=502,
+            detail="API-Football reported an error"
+        )
+
+    return response_data.get("response", [])
 
 def upsert_teams(
         db: Session,
         data: list,
         competition_id: int,
-        season_id: int,
-):
+        season_year: int,
+) -> None:
+    season_obj = get_or_create_season(db, season_year)
+    season_id = season_obj.id
 
     team_ids = [
         item["team"]["id"]
@@ -151,7 +157,6 @@ def upsert_teams(
         for item in data:
             team_data = item["team"]
             venue_data = item.get("venue") or {}
-
             team_id = team_data["id"]
 
             #update or create Team
@@ -169,8 +174,10 @@ def upsert_teams(
                     city=venue_data.get("city"),
                     stadium=venue_data.get("name"),
                 )
-
                 db.add(new_team)
+
+                # Track this team in case its ID appears again in data.
+                existing_team_map[team_id] = new_team
 
             # Create the Team ↔ Competition ↔ Season relationship
             relationship_key = (
@@ -180,13 +187,13 @@ def upsert_teams(
             )
 
             if relationship_key not in existing_relationship_map:
-                db.add(
-                    TeamCompetitionSeason(
-                        team_id=team_id,
-                        competition_id=competition_id,
-                        season_id=season_id
-                    )
+                relationship = TeamCompetitionSeason(
+                    team_id=team_id,
+                    competition_id=competition_id,
+                    season_id=season_id
                 )
+                db.add(relationship)
+                existing_relationship_map[relationship_key] = relationship
 
         db.commit()
 
@@ -224,7 +231,7 @@ def get_teams_db(
         )
         .filter(
             TeamCompetitionSeason.competition_id == competition_id,
-            TeamCompetitionSeason.season_id == season_year
+            TeamCompetitionSeason.season_id == season_obj.id
         )
         .all()
     )
